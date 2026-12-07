@@ -12,8 +12,9 @@ afterAll(async () => { await pool.end(); });
 beforeEach(async () => { await pool.query('DELETE FROM files'); await pool.query("DELETE FROM file_audit_entries WHERE action LIKE 'file.%'"); store.objects.clear(); });
 
 const as = (code: string) => ({ 'X-System-Code': code, 'X-Actor-Id': 'user-1' });
-const png = new Uint8Array([1, 2, 3, 4]);
-const valid = { filename: 'cover.png', contentType: 'image/png', size: 4, visibility: 'public', retentionType: 'permanent' };
+// The eight-byte PNG signature: honest enough for the type check, too short to decode.
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const valid = { filename: 'cover.png', contentType: 'image/png', size: 8, visibility: 'public', retentionType: 'permanent' };
 
 async function requestUpload(body: object = valid, code = 'IMS') {
   return request(app).post('/files').set(as(code)).send(body);
