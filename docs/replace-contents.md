@@ -18,3 +18,5 @@ Public originals (set on confirm and on replace) and Variants are stored with `C
 within about 5 minutes. Audit entries: `file.replacement_requested`, `file.replaced`, `file.replacement_rejected`.
 
 Apply migration `0006_replacement.sql` before deploying.
+
+A replacement picture (JPEG, PNG or WebP) is cleaned like a first upload (`docs/upload-checks.md`): the stored original is the re-encoded copy without metadata, and the File's `size` becomes that copy's actual size, which can differ from the `size` declared in step 1. A replacement PDF, DOCX, XLSX or text file runs the same rules and is rejected with its reason, leaving the live File unchanged.

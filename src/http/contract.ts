@@ -115,7 +115,7 @@ export const errorDescriptions: Record<number, string> = {
   404: notFound,
   413: 'The JSON body is larger than 16 kb.',
   409: 'The File is not in a state that allows this, for example nothing has been uploaded yet.',
-  422: 'The uploaded object failed a check (body: { error, reason }, reason is type-mismatch or malware); it was removed and no File remains. A rejected replacement leaves the existing File unchanged.',
+  422: 'The uploaded object failed a check (body: { error, reason }, reason is type-mismatch, malware, unreadable-image, image-too-large, unsafe-pdf, encrypted-pdf, unsafe-office-file or not-text); it was removed and no File remains. A rejected replacement leaves the existing File unchanged.',
   503: 'The malware scanner is unavailable (body: { error, reason: "scanner-unavailable" }, with a Retry-After header). Nothing was removed: the File stays Pending with its object, or the live File stays as it is, and confirming again later is safe.',
   500: 'Unexpected error, or the cleanup could not remove some objects (the body then holds the counts).',
 };

@@ -84,11 +84,13 @@ export async function confirmUpload(deps: FileDeps, caller: Caller, id: string) 
     }
 
     const cacheControl = cacheControlFor(bucketOf(row));
-    if (cacheControl) await store.copy(bucketOf(row), keyOf(row.id), keyOf(row.id), { contentType: row.content_type, cacheControl });
+    // A cleaned picture replaces the uploaded original, so even a Public picture is clean at the CDN.
+    if (inspected.cleaned) await store.put(bucketOf(row), keyOf(row.id), inspected.bytes, row.content_type, cacheControl);
+    else if (cacheControl) await store.copy(bucketOf(row), keyOf(row.id), keyOf(row.id), { contentType: row.content_type, cacheControl });
     const variants = await createVariants(store, bucketOf(row), row.id, row.content_type, inspected.bytes);
     const now = new Date();
     const expiresAt = row.retention_type === 'temporary' ? new Date(now.getTime() + TEMPORARY_DAYS * 86_400_000) : null;
-    const [active] = await tx.update(files).set({ status: 'active', confirmed_at: now, scanned_at: now, expires_at: expiresAt, variants })
+    const [active] = await tx.update(files).set({ status: 'active', confirmed_at: now, scanned_at: now, expires_at: expiresAt, variants, size: inspected.bytes.byteLength })
       .where(eq(files.id, row.id)).returning();
     if (!active) throw new Error('Confirmed File disappeared while locked');
     await writeAudit(tx, { action: 'file.confirmed', fileId: row.id, ...caller });
@@ -140,15 +142,16 @@ export async function confirmReplacement(deps: FileDeps, caller: Caller, id: str
       return new HttpError(422, `${rejectionMessage[rejection.reason]}; it was removed and the File is unchanged`, undefined, rejection.reason);
     }
 
-    await store.copy(bucket, stagingKeyOf(id), keyOf(id), { contentType: declared.contentType, cacheControl: cacheControlFor(bucket) ?? 'private' });
+    if (inspected.cleaned) await store.put(bucket, keyOf(id), inspected.bytes, declared.contentType, cacheControlFor(bucket) ?? 'private');
+    else await store.copy(bucket, stagingKeyOf(id), keyOf(id), { contentType: declared.contentType, cacheControl: cacheControlFor(bucket) ?? 'private' });
     await store.delete(bucket, stagingKeyOf(id));
     const variants = await createVariants(store, bucket, id, declared.contentType, inspected.bytes);
     for (const old of row.variants) if (!variants.some(variant => variant.name === old.name)) await store.delete(bucket, variantKey(id, old.name));
-    const [updated] = await tx.update(files).set({ content_type: declared.contentType, size: declared.size, variants, replacement: null, scanned_at: new Date() })
+    const [updated] = await tx.update(files).set({ content_type: declared.contentType, size: inspected.bytes.byteLength, variants, replacement: null, scanned_at: new Date() })
       .where(eq(files.id, id)).returning();
     if (!updated) throw new Error('Replaced File disappeared while locked');
     await writeAudit(tx, { action: 'file.replaced', fileId: id, ...caller, detail: {
-      previous: { contentType: row.content_type, size: row.size }, contentType: declared.contentType, size: declared.size,
+      previous: { contentType: row.content_type, size: row.size }, contentType: declared.contentType, size: inspected.bytes.byteLength,
     } });
     return updated;
   });
