@@ -4,10 +4,12 @@ import type { ErrorRequestHandler, RequestHandler } from 'express';
 export class HttpError extends Error {
   status: number;
   details?: unknown;
-  constructor(status: number, message: string, details?: unknown) {
+  reason?: string;
+  constructor(status: number, message: string, details?: unknown, reason?: string) {
     super(message);
     this.status = status;
     this.details = details;
+    this.reason = reason;
   }
 }
 
@@ -15,7 +17,11 @@ export const notFound: RequestHandler = (_req, _res, next) => { next(new HttpErr
 
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (error instanceof HttpError) {
-    res.status(error.status).json(error.details === undefined ? { error: error.message } : { error: error.message, details: error.details });
+    res.status(error.status).json({
+      error: error.message,
+      ...(error.reason === undefined ? {} : { reason: error.reason }),
+      ...(error.details === undefined ? {} : { details: error.details }),
+    });
     return;
   }
   // body-parser errors carry their own 4xx status; anything else is ours.

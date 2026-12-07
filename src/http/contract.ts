@@ -115,6 +115,6 @@ export const errorDescriptions: Record<number, string> = {
   404: notFound,
   413: 'The JSON body is larger than 16 kb.',
   409: 'The File is not in a state that allows this, for example nothing has been uploaded yet.',
-  422: 'The uploaded object does not match what was declared; it was removed.',
+  422: 'The uploaded object failed a check (body: { error, reason }, reason is type-mismatch); it was removed and no File remains. A rejected replacement leaves the existing File unchanged.',
   500: 'Unexpected error, or the cleanup could not remove some objects (the body then holds the counts).',
 };

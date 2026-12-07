@@ -76,8 +76,9 @@ test('concurrent confirmations preserve failed Variant statuses and objects cons
   expect(await store.head('public', `${id}/medium.webp`)).toBeNull();
 });
 
+const honestBytes: Record<string, string> = { 'application/pdf': '%PDF-1.4 test', 'text/plain': 'hello', 'image/gif': 'GIF89a test' };
 test.each(['application/pdf', 'text/plain', 'image/gif'])('a %s File has no Variants', async contentType => {
-  const id = await upload(new Uint8Array([1, 2, 3, 4]), contentType);
+  const id = await upload(new TextEncoder().encode(honestBytes[contentType]), contentType);
   const confirmed = await confirm(id);
   expect(confirmed.status).toBe(200);
   expect(confirmed.body.variants).toEqual([]);
@@ -99,8 +100,11 @@ test('a WebP File has ready Variants and repeated confirmation returns the saved
   expect((await confirm(id)).body).toEqual(first.body);
 });
 
+// A PNG signature followed by junk: honest enough for the type check, not decodable as a picture.
+const brokenPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+
 test('undecodable picture bytes yield three failed Variants while the original stays viewable', async () => {
-  const id = await upload(new Uint8Array([1, 2, 3, 4]));
+  const id = await upload(brokenPng);
   const confirmed = await confirm(id);
   expect(confirmed.status).toBe(200);
   expect(confirmed.body.variants).toEqual([
@@ -109,21 +113,18 @@ test('undecodable picture bytes yield three failed Variants while the original s
     { name: 'large', status: 'failed', url: null },
   ]);
   expect((await view(id)).body.url).toBe(`https://cdn.test/${id}/original`);
-  expect(await store.get('public', `${id}/original`)).toEqual(new Uint8Array([1, 2, 3, 4]));
+  expect(await store.get('public', `${id}/original`)).toEqual(brokenPng);
 });
 
-test('an original read failure marks every Variant failed and still confirms the File', async () => {
-  const id = await upload(new Uint8Array([1, 2, 3, 4]));
+test('an original read failure fails closed: the File stays Pending and a later confirm succeeds', async () => {
+  const id = await upload(brokenPng);
   store.failRead = true;
+  expect((await confirm(id)).status).toBe(500);
+  expect((await view(id)).status).toBe(404);
+  store.failRead = false;
   const confirmed = await confirm(id);
   expect(confirmed.status).toBe(200);
   expect(confirmed.body.status).toBe('active');
-  expect(confirmed.body.variants).toEqual([
-    { name: 'small', status: 'failed', url: null },
-    { name: 'medium', status: 'failed', url: null },
-    { name: 'large', status: 'failed', url: null },
-  ]);
-  expect((await view(id)).body.variants).toEqual(confirmed.body.variants);
 });
 
 test('a confirmed PNG has three ready WebP Variants with working Public addresses', async () => {

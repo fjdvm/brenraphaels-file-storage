@@ -13,16 +13,9 @@ export const PUBLIC_CACHE_CONTROL = 'public, max-age=300';
 export const cacheControlFor = (bucket: Bucket) => bucket === 'public' ? PUBLIC_CACHE_CONTROL : undefined;
 export const variantKey = (id: string, name: Variant['name']) => `${id}/${name}.webp`;
 
-export async function createVariants(store: ObjectStore, bucket: Bucket, id: string, contentType: string): Promise<Variant[]> {
+export async function createVariants(store: ObjectStore, bucket: Bucket, id: string, contentType: string, original: Uint8Array): Promise<Variant[]> {
   if (!pictureTypes.has(contentType)) return [];
   const names = Object.keys(sizes) as Variant['name'][];
-  let original: Uint8Array | null;
-  try {
-    original = await store.get(bucket, `${id}/original`);
-  } catch {
-    return names.map(name => ({ name, status: 'failed' }));
-  }
-  if (!original) return names.map(name => ({ name, status: 'failed' }));
   const variants: Variant[] = [];
   for (const name of names) {
     try {

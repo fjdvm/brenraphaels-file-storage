@@ -9,7 +9,8 @@ Any known Client System can replace an Active File's bytes without changing its 
    match it swaps the staged object over the original, regenerates Variants (removing stale ones if the new
    type is not a picture) and returns the File.
 
-A mismatch returns 422, deletes the staging object, clears the request and leaves the live File untouched.
+A mismatch returns 422 `{ "error", "reason": "type-mismatch" }`, deletes the staging object, clears the request and leaves the live File untouched.
+The bytes must match the declared type (checked from the file's first bytes, not its name), the same check as on confirm; see `docs/upload-checks.md`.
 Confirming with nothing requested or uploaded returns 409. An abandoned request changes nothing.
 Supplying `visibility` returns 400: Visibility never changes. Pending, expired and unknown Files return 404.
 
