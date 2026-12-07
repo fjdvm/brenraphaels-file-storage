@@ -24,7 +24,8 @@ if az containerapp show -n "$APP" -g "$RG" >/dev/null 2>&1; then
   az containerapp secret set -n "$APP" -g "$RG" --secrets "${SECRETS[@]}" >/dev/null
   az containerapp registry set -n "$APP" -g "$RG" --server ghcr.io \
     --username "$GHCR_USERNAME" --password "$GHCR_PULL_TOKEN" >/dev/null
-  az containerapp update -n "$APP" -g "$RG" --image "$IMAGE" \
+  # The app has two containers (file-storage and the clamav sidecar), so the image and size flags must name the one they change.
+  az containerapp update -n "$APP" -g "$RG" --container-name "$APP" --image "$IMAGE" \
     --min-replicas 1 --max-replicas 2 --cpu 0.25 --memory 0.5Gi >/dev/null
 else
   az containerapp create -n "$APP" -g "$RG" --environment "$ENV_NAME" --image "$IMAGE" \
