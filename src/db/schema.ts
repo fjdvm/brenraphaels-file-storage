@@ -16,6 +16,8 @@ export const files = pgTable('files', {
   created_by_system: text().notNull(),
   created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
   confirmed_at: timestamp({ withTimezone: true }),
+  // When the bytes last passed the checks and the malware scan. Null for Files confirmed before scanning existed.
+  scanned_at: timestamp({ withTimezone: true }),
   expires_at: timestamp({ withTimezone: true }),
   variants: jsonb().$type<Variant[]>().notNull().default([]),
   replacement: jsonb().$type<{ contentType: string; size: number; requestedAt?: string }>(),

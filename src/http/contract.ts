@@ -60,7 +60,7 @@ export const routes = {
   confirmUpload: {
     method: 'post', path: '/files/:id/confirm', summary: 'Confirm an upload so the File becomes Active',
     success: { status: 200, description: 'The Active File, with Variants for pictures.', schema: fileResponse },
-    errors: [...FILE_ERRORS, 409, 422],
+    errors: [...FILE_ERRORS, 409, 422, 503],
   },
   requestReplacement: {
     method: 'post', path: '/files/:id/replacement', summary: 'Request an upload address to replace a File\'s contents',
@@ -71,7 +71,7 @@ export const routes = {
   confirmReplacement: {
     method: 'post', path: '/files/:id/replacement/confirm', summary: 'Confirm a replacement upload',
     success: { status: 200, description: 'The File with its new contents.', schema: fileResponse },
-    errors: [...FILE_ERRORS, 409, 422],
+    errors: [...FILE_ERRORS, 409, 422, 503],
   },
   viewFile: {
     method: 'get', path: '/files/:id', summary: 'View an Active File and get its address',
@@ -115,6 +115,7 @@ export const errorDescriptions: Record<number, string> = {
   404: notFound,
   413: 'The JSON body is larger than 16 kb.',
   409: 'The File is not in a state that allows this, for example nothing has been uploaded yet.',
-  422: 'The uploaded object failed a check (body: { error, reason }, reason is type-mismatch); it was removed and no File remains. A rejected replacement leaves the existing File unchanged.',
+  422: 'The uploaded object failed a check (body: { error, reason }, reason is type-mismatch or malware); it was removed and no File remains. A rejected replacement leaves the existing File unchanged.',
+  503: 'The malware scanner is unavailable (body: { error, reason: "scanner-unavailable" }, with a Retry-After header). Nothing was removed: the File stays Pending with its object, or the live File stays as it is, and confirming again later is safe.',
   500: 'Unexpected error, or the cleanup could not remove some objects (the body then holds the counts).',
 };

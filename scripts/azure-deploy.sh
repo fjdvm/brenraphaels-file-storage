@@ -43,7 +43,7 @@ python3 - "$YAML" <<'PY'
 import json, os, sys
 path = sys.argv[1]
 app = json.load(open(path))
-plain = {"PORT": "8080"}
+plain = {"PORT": "8080", "CLAMAV_HOST": "127.0.0.1", "CLAMAV_PORT": "3310", "CLAMAV_TIMEOUT_MS": "30000"}
 for name in ("R2_ACCOUNT_ID", "R2_PUBLIC_BUCKET", "R2_PRIVATE_BUCKET", "R2_PUBLIC_BASE_URL"):
     plain[name] = os.environ[name]
 refs = {"DATABASE_URL": "database-url", "GATEWAY_SECRET": "gateway-secret", "CRON_SECRET": "cron-secret",
@@ -51,6 +51,19 @@ refs = {"DATABASE_URL": "database-url", "GATEWAY_SECRET": "gateway-secret", "CRO
 container = app["properties"]["template"]["containers"][0]
 container["env"] = ([{"name": k, "value": v} for k, v in plain.items()]
                     + [{"name": k, "secretRef": v} for k, v in refs.items()])
+# The malware scanner runs beside the app in the same revision, reached on localhost. clamd's stream limit is raised above the
+# 25 MB upload cap, and freshclam (in the image) keeps the signature database current. 1 vCPU and 2 GiB make the revision
+# 1.25 vCPU / 2.5 GiB in total, a valid Container Apps combination. It needs time to load its signatures, so its startup probe is patient.
+clamav = {
+    "name": "clamav", "image": "docker.io/clamav/clamav:1.4",
+    "resources": {"cpu": 1.0, "memory": "2Gi"},
+    "env": [{"name": "CLAMD_CONF_StreamMaxLength", "value": "26M"}, {"name": "CLAMD_CONF_MaxFileSize", "value": "26M"},
+            {"name": "CLAMD_CONF_MaxScanSize", "value": "64M"}],
+    "probes": [{"type": "Startup", "tcpSocket": {"port": 3310}, "periodSeconds": 10, "failureThreshold": 30, "timeoutSeconds": 5},
+               {"type": "Liveness", "tcpSocket": {"port": 3310}, "periodSeconds": 30, "failureThreshold": 3, "timeoutSeconds": 5}],
+}
+app["properties"]["template"]["containers"] = [container] + [c for c in app["properties"]["template"]["containers"][1:] if c["name"] != "clamav"] + [clamav]
+
 def probe(kind, **kw):
     return {"type": kind, "httpGet": {"path": "/health", "port": 8080, "scheme": "HTTP"},
             "timeoutSeconds": 5, **kw}

@@ -124,3 +124,10 @@ jobs:
             --query "properties.template.scale.minReplicas" -o tsv)
           echo "min replicas: $counts"
           test "$counts" = "1"
+          # The malware scanner is a second container in the same revision (see docs/deploy/azure.md).
+          containers=$(az containerapp show -n file-storage -g rg-brenraphaels \
+            --query "properties.template.containers[].name" -o tsv | sort | tr '\n' ' ')
+          echo "containers: $containers"
+          test "$containers" = "clamav file-storage "
+          # Report the scanner without failing the deploy: it needs a minute to load its signatures, and an outage is not fatal.
+          curl --silent "https://${{ steps.deploy.outputs.fqdn }}/health"; echo

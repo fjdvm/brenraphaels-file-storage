@@ -114,7 +114,7 @@ const SECTIONS = [
 # Then send the bytes to the uploadUrl you were given (not to this service)
 curl -X PUT "$UPLOAD_URL" -H "Content-Type: image/jpeg" --data-binary @cover.jpg` },
 { id:'post-files-id-confirm', title:'Confirm an upload', method:'POST', path:'/files/:id/confirm', role:'system', intro:'Checks the uploaded object against what was declared and makes the File Active. Pictures get their Variants before the reply. Confirming again returns the saved File.',
-  responses:[['200','The Active File, with <code>variants</code>'],['404','Unknown File id'],['409','Nothing has been uploaded yet'],['422','The object does not match the declared size or type, or its real bytes are a different type. Body <code>{ error, reason }</code> with <code>reason: "type-mismatch"</code>. The object is removed']],
+  responses:[['200','The Active File, with <code>variants</code>'],['404','Unknown File id'],['409','Nothing has been uploaded yet'],['422','The object does not match the declared size or type, its real bytes are a different type, or the malware scan flagged it. Body <code>{ error, reason }</code> with <code>reason</code> <code>type-mismatch</code> or <code>malware</code>. The object is removed'],['503','The malware scanner is unavailable. Body <code>reason: "scanner-unavailable"</code>, with <code>Retry-After</code>. Nothing is removed; confirm again shortly']],
   example:`curl -X POST "$BASE_URL/files/${ID}/confirm" ${H}
 # 200
 ${file()}` },
@@ -143,7 +143,7 @@ ${file()}` },
 
 curl -X PUT "$UPLOAD_URL" -H "Content-Type: image/png" --data-binary @cover.png` },
 { id:'post-files-id-replacement-confirm', title:'Confirm a replacement', method:'POST', path:'/files/:id/replacement/confirm', role:'system', intro:'Checks the staged object against the declaration, swaps it over the original and regenerates Variants. Public pictures can take about 5 minutes to change in browser and CDN caches.',
-  responses:[['200','The File with its new contents'],['404','Unknown, pending or expired'],['409','Nothing requested or uploaded'],['422','Does not match the declaration or the real file type. Body <code>{ error, reason }</code>. The staged object is discarded and the live File is untouched']],
+  responses:[['200','The File with its new contents'],['404','Unknown, pending or expired'],['409','Nothing requested or uploaded'],['422','Does not match the declaration or the real file type, or the malware scan flagged it. Body <code>{ error, reason }</code>. The staged object is discarded and the live File is untouched'],['503','The malware scanner is unavailable (<code>reason: "scanner-unavailable"</code>, with <code>Retry-After</code>). The request stays; confirm again shortly']],
   example:`curl -X POST "$BASE_URL/files/${ID}/replacement/confirm" ${H}
 # 200
 ${file()}` },
@@ -203,9 +203,9 @@ http_headers = { "Authorization" = "Bearer $GATEWAY_SECRET", "X-System-Code" = "
 { "mcpServers": { "file-storage": { "url": "$BASE_URL/mcp",
     "headers": { "Authorization": "Bearer $GATEWAY_SECRET", "X-System-Code": "IMS", "X-Actor-Id": "your-name" } } } }` },
 { id:'get-health', title:'Health check', method:'GET', path:'/health', role:'open', intro:'Answers when the service is running. No header needed.',
-  responses:[['200','<code>{"status":"ok"}</code>']],
+  responses:[['200','<code>{"status":"ok","scanner":"available"}</code>. <code>scanner</code> is <code>"unavailable"</code> during a malware-scanner outage; the service stays healthy and non-upload routes keep working']],
   example:`curl "$BASE_URL/health"
-# 200 {"status":"ok"}` },
+# 200 {"status":"ok","scanner":"available"}` },
 { id:'get-openapi.json', title:'OpenAPI document', method:'GET', path:'/openapi.json', role:'open', intro:'The machine-readable description of every endpoint, generated from the same schemas the routes validate with. Use it to generate a client. No header needed.',
   responses:[['200','An OpenAPI 3.1 document']],
   example:`curl "$BASE_URL/openapi.json"
