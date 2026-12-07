@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
+import { makeDocx, makePdf, makeXlsx } from '../support/make-files.ts';
 import type { Pool } from 'pg';
 import { createTestApp } from '../support/test-app.ts';
 import type { FakeR2 } from '../support/fake-r2.ts';
@@ -23,11 +24,11 @@ const samples: Record<string, () => Promise<Uint8Array> | Uint8Array> = {
   'image/jpeg': () => sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).jpeg().toBuffer(),
   'image/webp': () => sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).webp().toBuffer(),
   'image/gif': () => text('GIF89a-rest'),
-  'application/pdf': () => text('%PDF-1.7 rest'),
+  'application/pdf': () => makePdf(),
   'video/mp4': () => bytesOf([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]),
   'video/quicktime': () => bytesOf([0, 0, 0, 0x14, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20]),
-  [DOCX]: () => bytesOf([0x50, 0x4b, 0x03, 0x04]),
-  [XLSX]: () => bytesOf([0x50, 0x4b, 0x03, 0x04]),
+  [DOCX]: () => makeDocx(),
+  [XLSX]: () => makeXlsx(),
   'application/msword': () => bytesOf([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
   'application/vnd.ms-excel': () => bytesOf([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
   'text/plain': () => text('just some words'),

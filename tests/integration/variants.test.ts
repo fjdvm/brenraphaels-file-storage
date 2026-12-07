@@ -103,21 +103,16 @@ test('a WebP File has ready Variants and repeated confirmation returns the saved
 // A PNG signature followed by junk: honest enough for the type check, not decodable as a picture.
 const brokenPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 
-test('undecodable picture bytes yield three failed Variants while the original stays viewable', async () => {
+test('undecodable picture bytes are rejected as unreadable-image and nothing is kept', async () => {
   const id = await upload(brokenPng);
   const confirmed = await confirm(id);
-  expect(confirmed.status).toBe(200);
-  expect(confirmed.body.variants).toEqual([
-    { name: 'small', status: 'failed', url: null },
-    { name: 'medium', status: 'failed', url: null },
-    { name: 'large', status: 'failed', url: null },
-  ]);
-  expect((await view(id)).body.url).toBe(`https://cdn.test/${id}/original`);
-  expect(await store.get('public', `${id}/original`)).toEqual(brokenPng);
+  expect(confirmed.status).toBe(422);
+  expect(confirmed.body.reason).toBe('unreadable-image');
+  expect(store.objects.size).toBe(0);
 });
 
 test('an original read failure fails closed: the File stays Pending and a later confirm succeeds', async () => {
-  const id = await upload(brokenPng);
+  const id = await upload(await sharp({ create: { width: 8, height: 8, channels: 3, background: 'blue' } }).png().toBuffer());
   store.failRead = true;
   expect((await confirm(id)).status).toBe(500);
   expect((await view(id)).status).toBe(404);

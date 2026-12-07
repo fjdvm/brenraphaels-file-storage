@@ -37,14 +37,16 @@ test('replacing a File keeps its id and address, swaps the bytes and regenerates
   store.upload(requested.body.uploadUrl, replacement, 'image/png');
   const confirmed = await confirmReplacement(file.id);
   expect(confirmed.status).toBe(200);
-  expect(confirmed.body).toMatchObject({ id: file.id, size: replacement.byteLength, visibility: 'public' });
-  expect(store.objects.get(`public/${file.id}/original`)!.body).toEqual(replacement);
+  // The picture is re-encoded without metadata, so the stored object (and the File's size) is the cleaned copy.
+  const stored = store.objects.get(`public/${file.id}/original`)!.body;
+  expect(confirmed.body).toMatchObject({ id: file.id, size: stored.byteLength, visibility: 'public' });
+  expect(await sharp(stored).metadata()).toMatchObject({ format: 'png', width: 400 });
   expect(store.objects.has(`public/${file.id}/replacement`)).toBe(false);
   expect(await dimensions(`public/${file.id}/large.webp`)).toBe(400);
   expect(confirmed.body.variants.map((v: { status: string }) => v.status)).toEqual(['ready', 'ready', 'ready']);
   const viewed = await request(app).get(`/files/${file.id}`).set(as('ECOM'));
   expect(viewed.body.url).toBe(`https://cdn.test/${file.id}/original`);
-  expect(viewed.body.size).toBe(replacement.byteLength);
+  expect(viewed.body.size).toBe(stored.byteLength);
   expect(await audits('file.replaced')).toEqual([{ system_code: 'POS', file_id: file.id }]);
 });
 
@@ -73,15 +75,16 @@ test('public objects get a short cache lifetime; private ones do not', async () 
 test('a mismatched replacement is rejected, the staging object removed and the live File untouched', async () => {
   const original = await picture(300, 'red');
   const file = await activeFile(original);
+  const kept = store.objects.get(`public/${file.id}/original`)!.body;
   const requested = await requestReplacement(file.id, { contentType: 'image/png', size: 10 });
   store.upload(requested.body.uploadUrl, await picture(200, 'blue'), 'image/png');
   const confirmed = await confirmReplacement(file.id);
   expect(confirmed.status).toBe(422);
   expect(store.objects.has(`public/${file.id}/replacement`)).toBe(false);
-  expect(store.objects.get(`public/${file.id}/original`)!.body).toEqual(original);
+  expect(store.objects.get(`public/${file.id}/original`)!.body).toEqual(kept);
   const viewed = await request(app).get(`/files/${file.id}`).set(as('POS'));
   expect(viewed.status).toBe(200);
-  expect(viewed.body.size).toBe(original.byteLength);
+  expect(viewed.body.size).toBe(kept.byteLength);
   expect(await audits('file.replaced')).toHaveLength(0);
   expect(await audits('file.replacement_rejected')).toHaveLength(1);
   expect((await confirmReplacement(file.id)).status).toBe(409);
@@ -90,10 +93,11 @@ test('a mismatched replacement is rejected, the staging object removed and the l
 test('an abandoned replacement leaves the live File untouched and confirm without an upload is refused', async () => {
   const original = await picture(300, 'red');
   const file = await activeFile(original);
+  const kept = store.objects.get(`public/${file.id}/original`)!.body;
   await requestReplacement(file.id, { contentType: 'image/png', size: 5 });
   expect((await confirmReplacement(file.id)).status).toBe(409);
-  expect(store.objects.get(`public/${file.id}/original`)!.body).toEqual(original);
-  expect((await request(app).get(`/files/${file.id}`).set(as('POS'))).body.size).toBe(original.byteLength);
+  expect(store.objects.get(`public/${file.id}/original`)!.body).toEqual(kept);
+  expect((await request(app).get(`/files/${file.id}`).set(as('POS'))).body.size).toBe(kept.byteLength);
 });
 
 test('Visibility cannot be changed by a replace, and invalid requests are refused', async () => {

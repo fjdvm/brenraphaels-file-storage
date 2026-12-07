@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { Pool } from 'pg';
 import { createTestApp } from '../support/test-app.ts';
 import type { FakeR2 } from '../support/fake-r2.ts';
+import sharp from 'sharp';
 
 let app: Awaited<ReturnType<typeof createTestApp>>['app'];
 let pool: Pool;
@@ -12,9 +13,9 @@ afterAll(async () => { await pool.end(); });
 beforeEach(async () => { await pool.query('DELETE FROM files'); await pool.query("DELETE FROM file_audit_entries WHERE action LIKE 'file.%'"); store.objects.clear(); });
 
 const as = (code: string) => ({ 'X-System-Code': code, 'X-Actor-Id': 'user-1' });
-// The eight-byte PNG signature: honest enough for the type check, too short to decode.
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const valid = { filename: 'cover.png', contentType: 'image/png', size: 8, visibility: 'public', retentionType: 'permanent' };
+// A real picture, already clean, so confirming stores exactly these bytes (a picture is re-encoded on confirm).
+const png = new Uint8Array(await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } }).png({ compressionLevel: 9 }).toBuffer());
+const valid = { filename: 'cover.png', contentType: 'image/png', size: png.byteLength, visibility: 'public', retentionType: 'permanent' };
 
 async function requestUpload(body: object = valid, code = 'IMS') {
   return request(app).post('/files').set(as(code)).send(body);

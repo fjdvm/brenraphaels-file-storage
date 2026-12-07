@@ -6,7 +6,8 @@ import { ScannerUnavailableError, type Scanner } from './scanner.ts';
 
 const baseType = (type: string) => type.split(';')[0]?.trim().toLowerCase();
 
-export type Inspection = { rejection: Rejection } | { unavailable: true } | { bytes: Uint8Array };
+// `cleaned` means the bytes differ from the stored object (a picture re-encoded without metadata), so the caller stores them.
+export type Inspection = { rejection: Rejection } | { unavailable: true } | { bytes: Uint8Array; cleaned: boolean };
 
 // Confirm and replace both ask this one question: does the stored object match its declaration, and do its bytes pass every check?
 // The bytes are read once and handed back, so Variants reuse them. A failed read throws: the File stays Pending (fail closed).
@@ -18,8 +19,8 @@ export async function inspect(
   const bytes = await deps.store.get(bucket, key);
   if (!bytes) throw new Error('Uploaded object disappeared while checking');
   try {
-    const rejection = await checkBytes({ bytes, declaredType: declared.contentType, scanner: deps.scanner });
-    return rejection ? { rejection } : { bytes };
+    const outcome = await checkBytes({ bytes, declaredType: declared.contentType, scanner: deps.scanner });
+    return 'rejection' in outcome ? outcome : { bytes: outcome.bytes, cleaned: outcome.bytes !== bytes };
   } catch (error) {
     if (error instanceof ScannerUnavailableError) return { unavailable: true };
     throw error;
