@@ -5,11 +5,13 @@ export class HttpError extends Error {
   status: number;
   details?: unknown;
   reason?: string;
-  constructor(status: number, message: string, details?: unknown, reason?: string) {
+  headers?: Record<string, string>;
+  constructor(status: number, message: string, details?: unknown, reason?: string, headers?: Record<string, string>) {
     super(message);
     this.status = status;
     this.details = details;
     this.reason = reason;
+    this.headers = headers;
   }
 }
 
@@ -17,6 +19,7 @@ export const notFound: RequestHandler = (_req, _res, next) => { next(new HttpErr
 
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (error instanceof HttpError) {
+    if (error.headers) res.set(error.headers);
     res.status(error.status).json({
       error: error.message,
       ...(error.reason === undefined ? {} : { reason: error.reason }),

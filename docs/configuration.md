@@ -26,3 +26,6 @@ The pre-existing `br-file-storage` bucket is unrelated and must not be touched.
 | `DATABASE_URL_UNPOOLED` | Neon direct connection string (migrations) |
 | `CRON_SECRET` | Shared secret authorising the daily cleanup call |
 | `GATEWAY_SECRET` | Shared secret the gateway sends as `Authorization: Bearer ...` on every API request |
+| `CLAMAV_HOST` | Address of the ClamAV scanner (`127.0.0.1` for the sidecar). **Required**: without it the service does not start, because no upload could become Active unscanned |
+| `CLAMAV_PORT` | clamd's TCP port. Default `3310` |
+| `CLAMAV_TIMEOUT_MS` | How long one scan may take before the confirm answers 503 `scanner-unavailable`. Default `30000` |

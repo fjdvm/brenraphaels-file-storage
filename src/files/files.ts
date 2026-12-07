@@ -3,11 +3,12 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { fileLinks, files } from '../db/schema.ts';
 import { writeAudit } from '../audit/write-audit.ts';
 import { HttpError } from '../http/errors.ts';
-import type { Bucket, ObjectInfo, ObjectStore } from '../storage/object-store.ts';
+import type { Bucket, ObjectStore } from '../storage/object-store.ts';
 import { cacheControlFor, createVariants, variantKey } from './variants.ts';
 import { checkRecord, insertLink } from './links.ts';
-import { checkBytes } from './checks/pipeline.ts';
-import { rejectionMessage, type Rejection } from './checks/reasons.ts';
+import { inspect, scannerUnavailable } from './checks/inspect.ts';
+import type { Scanner } from './checks/scanner.ts';
+import { rejectionMessage } from './checks/reasons.ts';
 import { isUuid } from './schemas.ts';
 import type { editRequest, recordQuery, replacementRequest, uploadRequest } from './schemas.ts';
 import type { z } from 'zod';
@@ -17,7 +18,7 @@ export const PRIVATE_VIEW_SECONDS = 5 * 60;
 export const TEMPORARY_DAYS = 7;
 
 export interface Caller { systemCode: string; actorId: string | null }
-export interface FileDeps { db: NodePgDatabase; store: ObjectStore; publicBaseUrl: string }
+export interface FileDeps { db: NodePgDatabase; store: ObjectStore; scanner: Scanner; publicBaseUrl: string }
 
 type Row = typeof files.$inferSelect;
 const bucketOf = (row: Pick<Row, 'visibility'>): Bucket => row.visibility;
@@ -68,12 +69,16 @@ export async function confirmUpload(deps: FileDeps, caller: Caller, id: string) 
 
     const found = await store.head(bucketOf(row), keyOf(row.id));
     if (!found) return new HttpError(409, 'No uploaded object found; upload to the signed address first');
-    const inspected = await inspect(store, bucketOf(row), keyOf(row.id), found, { size: row.size, contentType: row.content_type });
+    const inspected = await inspect(deps, bucketOf(row), keyOf(row.id), found, { size: row.size, contentType: row.content_type });
+    if ('unavailable' in inspected) {
+      await writeAudit(tx, { action: 'file.scan_unavailable', fileId: row.id, ...caller });
+      return scannerUnavailable(row.id);
+    }
     if ('rejection' in inspected) {
       const { rejection } = inspected;
       await tx.delete(files).where(eq(files.id, row.id));
       await store.delete(bucketOf(row), keyOf(row.id));
-      await writeAudit(tx, { action: 'file.rejected', fileId: row.id, ...caller, detail: { declared: { size: row.size, contentType: row.content_type }, found, reason: rejection.reason } });
+      await writeAudit(tx, { action: 'file.rejected', fileId: row.id, ...caller, detail: { declared: { size: row.size, contentType: row.content_type }, found, reason: rejection.reason, ...(rejection.signature ? { signature: rejection.signature } : {}) } });
       // Return the rejection so removal commits before the HTTP error is thrown.
       return new HttpError(422, `${rejectionMessage[rejection.reason]}; it was removed`, undefined, rejection.reason);
     }
@@ -83,7 +88,7 @@ export async function confirmUpload(deps: FileDeps, caller: Caller, id: string) 
     const variants = await createVariants(store, bucketOf(row), row.id, row.content_type, inspected.bytes);
     const now = new Date();
     const expiresAt = row.retention_type === 'temporary' ? new Date(now.getTime() + TEMPORARY_DAYS * 86_400_000) : null;
-    const [active] = await tx.update(files).set({ status: 'active', confirmed_at: now, expires_at: expiresAt, variants })
+    const [active] = await tx.update(files).set({ status: 'active', confirmed_at: now, scanned_at: now, expires_at: expiresAt, variants })
       .where(eq(files.id, row.id)).returning();
     if (!active) throw new Error('Confirmed File disappeared while locked');
     await writeAudit(tx, { action: 'file.confirmed', fileId: row.id, ...caller });
@@ -93,17 +98,6 @@ export async function confirmUpload(deps: FileDeps, caller: Caller, id: string) 
   return present(result, deps);
 }
 
-// Confirm and replace both ask this one question: does the stored object match its declaration, and do its bytes pass every check?
-// The bytes are read once and handed back, so Variants reuse them. A failed read throws: the File stays Pending (fail closed).
-async function inspect(store: ObjectStore, bucket: Bucket, key: string, found: ObjectInfo, declared: { size: number; contentType: string }): Promise<{ rejection: Rejection } | { bytes: Uint8Array }> {
-  if (found.size !== declared.size || baseType(found.contentType) !== baseType(declared.contentType)) return { rejection: { reason: 'type-mismatch' } };
-  const bytes = await store.get(bucket, key);
-  if (!bytes) throw new Error('Uploaded object disappeared while checking');
-  const rejection = await checkBytes({ bytes, declaredType: declared.contentType });
-  return rejection ? { rejection } : { bytes };
-}
-
-const baseType = (type: string) => type.split(';')[0]?.trim().toLowerCase();
 const isLive = (row: Row | undefined): row is Row => !!row && row.status === 'active' && !(row.expires_at && row.expires_at <= new Date());
 
 export async function requestReplacement(deps: FileDeps, caller: Caller, id: string, input: z.output<typeof replacementRequest>) {
@@ -132,12 +126,16 @@ export async function confirmReplacement(deps: FileDeps, caller: Caller, id: str
     if (!declared) return new HttpError(409, 'No replacement has been requested');
     const found = await store.head(bucket, stagingKeyOf(id));
     if (!found) return new HttpError(409, 'No uploaded replacement found; upload to the signed address first');
-    const inspected = await inspect(store, bucket, stagingKeyOf(id), found, declared);
+    const inspected = await inspect(deps, bucket, stagingKeyOf(id), found, declared);
+    if ('unavailable' in inspected) {
+      await writeAudit(tx, { action: 'file.scan_unavailable', fileId: id, ...caller });
+      return scannerUnavailable(id);
+    }
     if ('rejection' in inspected) {
       const { rejection } = inspected;
       await store.delete(bucket, stagingKeyOf(id));
       await tx.update(files).set({ replacement: null }).where(eq(files.id, id));
-      await writeAudit(tx, { action: 'file.replacement_rejected', fileId: id, ...caller, detail: { declared, found, reason: rejection.reason } });
+      await writeAudit(tx, { action: 'file.replacement_rejected', fileId: id, ...caller, detail: { declared, found, reason: rejection.reason, ...(rejection.signature ? { signature: rejection.signature } : {}) } });
       // Return the rejection so the cleared request commits before the HTTP error is thrown.
       return new HttpError(422, `${rejectionMessage[rejection.reason]}; it was removed and the File is unchanged`, undefined, rejection.reason);
     }
@@ -146,7 +144,7 @@ export async function confirmReplacement(deps: FileDeps, caller: Caller, id: str
     await store.delete(bucket, stagingKeyOf(id));
     const variants = await createVariants(store, bucket, id, declared.contentType, inspected.bytes);
     for (const old of row.variants) if (!variants.some(variant => variant.name === old.name)) await store.delete(bucket, variantKey(id, old.name));
-    const [updated] = await tx.update(files).set({ content_type: declared.contentType, size: declared.size, variants, replacement: null })
+    const [updated] = await tx.update(files).set({ content_type: declared.contentType, size: declared.size, variants, replacement: null, scanned_at: new Date() })
       .where(eq(files.id, id)).returning();
     if (!updated) throw new Error('Replaced File disappeared while locked');
     await writeAudit(tx, { action: 'file.replaced', fileId: id, ...caller, detail: {

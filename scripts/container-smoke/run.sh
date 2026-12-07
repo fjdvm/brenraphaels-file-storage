@@ -12,7 +12,7 @@ docker run -d --name file-storage-smoke --network host -e PORT="$PORT" \
   -e DATABASE_URL="$DATABASE_URL" -e GATEWAY_SECRET="$GATEWAY_SECRET" -e CRON_SECRET=smoke-cron-secret \
   -e R2_ACCOUNT_ID=smoke -e R2_ACCESS_KEY_ID=smoke -e R2_SECRET_ACCESS_KEY=smoke \
   -e R2_PUBLIC_BUCKET=smoke-public -e R2_PRIVATE_BUCKET=smoke-private \
-  -e R2_PUBLIC_BASE_URL=https://cdn.smoke.invalid "$IMAGE" >/dev/null
+  -e R2_PUBLIC_BASE_URL=https://cdn.smoke.invalid -e CLAMAV_HOST=127.0.0.1 "$IMAGE" >/dev/null
 trap 'docker logs file-storage-smoke || true; docker rm -f file-storage-smoke >/dev/null' EXIT
 BASE="http://127.0.0.1:$PORT"
 for attempt in $(seq 1 30); do

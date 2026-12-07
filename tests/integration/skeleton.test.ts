@@ -16,7 +16,7 @@ afterAll(async () => { await pool.end(); });
 test('health answers without a system code', async () => {
   const response = await request(app).get('/health');
   expect(response.status).toBe(200);
-  expect(response.body).toEqual({ status: 'ok' });
+  expect(response.body).toEqual({ status: 'ok', scanner: 'available' });
 });
 
 test('API routes refuse a missing gateway secret', async () => {

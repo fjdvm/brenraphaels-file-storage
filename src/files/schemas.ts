@@ -125,7 +125,10 @@ export const cleanupResponse = z.object({
   failures: z.number().int().describe('Objects that could not be removed; the run answers 500 when above zero.'),
 });
 
-export const healthResponse = z.object({ status: z.literal('ok') });
+export const healthResponse = z.object({
+  status: z.literal('ok'),
+  scanner: z.enum(['available', 'unavailable']).describe('Whether the malware scanner answers. An outage does not make the service unhealthy: uploads wait, everything else works.'),
+});
 
 export const errorResponse = z.object({
   error: z.string().describe('Short message.'),
